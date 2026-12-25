@@ -8,9 +8,10 @@ def retrieve(question: str, k: int = 5) -> list[dict]:
     docs = res.get("documents", [[]])[0]
     metas = res.get("metadatas", [[]])[0]
     dists = res.get("distances", [[]])[0]
-    # TODO(you) W4: add a cross-encoder reranker over these candidates.
-    return [{"text": d, 
-             "source": m.get("source"), 
-             "chunk_index": m.get("chunk_index"),
-             "distance": dist}
-            for d, m, dist in zip(docs, metas, dists)]
+    return [{
+        "id": i,
+        "text": d, 
+        "source": m.get("source"), 
+        "chunk_index": m.get("chunk_index"),
+        "distance": dist}
+        for i, (d, m, dist) in enumerate(zip(docs, metas, dists), start=1)]

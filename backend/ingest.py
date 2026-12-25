@@ -12,7 +12,6 @@ def parse(data: bytes, filename: str) -> str:
     return data.decode("utf-8", errors="ignore")
 
 def chunk(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
-    # TODO(you) W2: replace naive fixed-size split with token-based + overlap.
     chunks = []
     enc = tiktoken.get_encoding("cl100k_base")
     tokens = enc.encode(text)
@@ -30,6 +29,7 @@ def ingest(data: bytes, filename: str) -> int:
     if not chunks:
         return 0
     embeddings = embed(chunks)
+    collection.delete(where={"source": filename})
     collection.add(
         ids=[str(uuid.uuid4()) for _ in chunks],
         documents=chunks,

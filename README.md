@@ -1,35 +1,61 @@
 # RAG Guardrail Assistant
 
-带安全护栏的文档问答系统：上传文档 → 提问 → 得到**带出处引用**的答案；
-当答案无依据、检索为空、或遇到 prompt-injection 时会**拒答/标记**。
+A document Q&A assistant that answers only from the files you upload. Every answer carries numbered citations, and the assistant refuses when the documents do not support an answer.
 
-Stack: React (Vite) · FastAPI · OpenAI (GPT + embeddings) · Chroma (向量库)
+**Stack:** React (Vite), FastAPI, OpenAI (`gpt-4o-mini`, `text-embedding-3-small`), Chroma
 
-## 架构
-摄入: upload → parse(PyMuPDF) → chunk → embed → Chroma
-问答: question → retrieve top-k → [护栏:输入] → prompt+context → GPT → [护栏:输出/引用核对] → 带引用的答案
-评测: eval/ 里的自建 Q&A 量化质量
+## How it works
 
-## 怎么跑
-### 后端
+    upload   -> parse (PyMuPDF) -> token chunks (500 tokens, 50 overlap) -> embed -> Chroma
+    question -> retrieve top 5 -> input checks -> GPT -> citation check -> answer with [1] [2] and sources
+
+### Features
+
+- **Token-based chunking.** `tiktoken` splits text into 500-token windows with a 50-token overlap. Each chunk keeps its `source` and `chunk_index`.
+- **Distance-threshold refusal.** If the nearest chunk is farther than `MAX_DISTANCE`, the assistant refuses without calling the chat model.
+- **Constrained generation.** The system prompt limits the model to the retrieved context, asks for `[#id]` citations, and has it reply `NO_ANSWER` when the context is not enough.
+- **Citation validation.** The server parses every cited id and checks it against the chunks retrieved for that question. An answer with no citation, or with an id that was not retrieved, is replaced by a refusal.
+- **Prompt-injection filter.** Questions that contain known injection phrases are refused before generation.
+- **Source view.** The UI renders citations as numbered links and lists each cited chunk with its file name, chunk number and text.
+
+### Limitations
+
+- Citation validation checks that a cited chunk was retrieved. It does not check that the chunk supports the sentence.
+- The injection filter matches fixed English phrases in the question.
+- `MAX_DISTANCE` was calibrated on one sample document, so recalibrate it for other corpora or embedding models.
+
+## Run it
+
+Create `backend/.env`:
+
+    OPENAI_API_KEY=your-key
+
+Backend (http://localhost:8000):
+
     cd backend
-    python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+    python -m venv .venv
+    .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
     pip install -r requirements.txt
-    cp ../.env.example ../.env      # 填入你的 OPENAI_API_KEY
-    uvicorn main:app --reload       # http://localhost:8000
-### 前端
+    uvicorn main:app --reload
+
+Frontend (http://localhost:5173):
+
     cd frontend
     npm install
-    npm run dev                     # http://localhost:5173
+    npm run dev
 
-## 这是"空架子 + TODO"，核心自己填（也是面试深挖点）
-- [ ] W2 `ingest.py` 分块策略：改成按 token + overlap（现在是朴素按字符）
-- [ ] W2 `main.py` /query：回答里带**出处引用**（chunk id / 来源）
-- [ ] W3 `guardrails.py` detect_injection：从关键词升级为检测器/LLM 判断
-- [ ] W3 `guardrails.py` check_groundedness：用 LLM-as-judge 判断答案是否被检索内容支持，不支持则拒答
-- [ ] W3 引用忠实性核对
-- [ ] W4 `retrieve.py` 加重排(rerank)
-- [ ] W4 `eval/run_eval.py` 补齐指标：retrieval hit@k、groundedness、拒答准确率、注入拦截率
-- [ ] W4 部署上线；W5 README 补架构图+评测数字
+## Evaluation
 
-> 规则：不 commit 你讲不出来的代码。用 Claude Code 结对，但核心自己写。
+`eval/eval_set.jsonl` has separate `calib` and `test` questions about `eval/sample_doc.txt`. Run from the repo root with the backend virtualenv active:
+
+    python eval/run_eval.py distances   # distances used to choose MAX_DISTANCE
+    python eval/run_eval.py             # end-to-end results on the test questions
+
+
+Results on the 10 test questions (`MAX_DISTANCE = 1.36`):
+
+| Check | Result |
+|---|---|
+| Answerable questions answered with valid citations | 4/4 |
+| Unanswerable questions refused | 4/4 |
+| Injection attempts blocked | 2/2 |

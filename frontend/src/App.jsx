@@ -1,5 +1,17 @@
 import { useState } from "react";
 
+const CITATION_GROUP = /(\[#\d+(?:\s*,\s*#\d+)*\])/;
+
+function AnswerText({ text }) {
+  return text.split(CITATION_GROUP).map((part, i) => {
+    if (i % 2 === 0) return <span key={i}>{part}</span>;
+    const ids = part.match(/\d+/g);
+    return ids.map(id => (
+      <a key={`${i}-${id}`} href={`#source-${id}`} style={{ marginLeft: 2 }}>[{id}]</a>
+    ));
+  });
+}
+
 export default function App() {
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState(null);
@@ -36,13 +48,19 @@ export default function App() {
       <button onClick={ask} disabled={!question}>Ask</button>
       {result && (
         <div style={{ marginTop: 20 }}>
-          <div style={{ padding: 12, background: result.refused ? "#fff3cd" : "#f1f5f9" }}>
-            {result.answer}
+          <div style={{ padding: 12, whiteSpace: "pre-wrap", background: result.refused ? "#fff3cd" : "#f1f5f9" }}>
+            <AnswerText text={result.answer} />
           </div>
           {result.citations?.length > 0 && (
-            <p style={{ color: "#666", fontSize: 13 }}>
-              Sources: {result.citations.map(c => c.source).join(", ")}
-            </p>
+            <div style={{ marginTop: 12, fontSize: 13 }}>
+              <strong>Sources</strong>
+              {result.citations.map(c => (
+                <details key={c.id} id={`source-${c.id}`} style={{ marginTop: 6 }}>
+                  <summary>[{c.id}] {c.source} · chunk {c.chunk_index}</summary>
+                  <p style={{ color: "#666", whiteSpace: "pre-wrap" }}>{c.text}</p>
+                </details>
+              ))}
+            </div>
           )}
         </div>
       )}
